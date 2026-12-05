@@ -11,3 +11,6 @@ tests/snapshots/*.diff.png
 
 # Local scratch (generators, throwaway artifacts)
 tmp/
+
+# Local JetBrain settings
+/.idea/*
