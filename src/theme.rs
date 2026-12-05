@@ -536,12 +536,12 @@ impl Theme {
         v.menu_corner_radius = CornerRadius::same(8);
         v.extreme_bg_color = p.input_bg;
         v.faint_bg_color = p.depth_tint(p.card, 0.02);
-        v.code_bg_color = p.input_bg;
+        v.code.bg_color = p.input_bg;
         v.hyperlink_color = p.focus;
         v.warn_fg_color = p.warning;
         v.error_fg_color = p.danger;
         v.button_frame = true;
-        v.striped = false;
+        v.grid.striped = false;
 
         v.selection = Selection {
             bg_fill: with_alpha(p.focus, 70),
