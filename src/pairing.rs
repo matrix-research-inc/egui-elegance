@@ -10,11 +10,6 @@ use egui::{
 use crate::badge::BadgeTone;
 use crate::theme::{Palette, Theme, Typography};
 
-/// Maximum number of items supported per side. Layout uses fixed-size stack
-/// buffers of this length so no heap allocation happens per frame; exceeding
-/// this cap panics with a clear message.
-const MAX_ROWS: usize = 64;
-
 /// How a [`PairItem`]'s leading icon is tinted.
 ///
 /// Set via [`PairItem::icon_tone`] or [`PairItem::icon_color`]; both write
@@ -170,11 +165,8 @@ impl State {
 /// [`Pairing::new`]. Each element is `(left_id, right_id)`. The transient
 /// selection state is stored in egui memory keyed by the widget's `id_salt`.
 ///
-/// # Limits
-///
-/// Each side supports up to 64 items. Exceeding this panics — the widget
-/// uses fixed-size stack buffers for zero-allocation layout. For larger
-/// data sets, split the lists across multiple `Pairing` widgets.
+/// Either side may hold any number of items; the widget grows to fit the
+/// longer column, so put long lists in a [`egui::ScrollArea`].
 ///
 /// # Example
 ///
@@ -298,14 +290,6 @@ impl<'a> Pairing<'a> {
         } = self;
         let base_id = ui.scope_id().with_salt(id_salt);
 
-        assert!(
-            left.len() <= MAX_ROWS && right.len() <= MAX_ROWS,
-            "Pairing widget supports up to {} items per side (got left={}, right={})",
-            MAX_ROWS,
-            left.len(),
-            right.len()
-        );
-
         let theme = Theme::current(ui.ctx());
 
         const NODE_HEIGHT: f32 = 56.0;
@@ -355,23 +339,13 @@ impl<'a> Pairing<'a> {
         }
 
         // Compute visual row positions. When no alignment is set we use
-        // identity (row i → row i) without any buffer. When aligned, one
-        // side writes its reordered positions into a stack buffer. Neither
-        // path touches the heap.
-        let mut left_buf = [0usize; MAX_ROWS];
-        let mut right_buf = [0usize; MAX_ROWS];
-        let left_positions: Option<&[usize]> = if align == Some(Side::Left) {
-            compute_aligned_positions(left, right, pairs, false, &mut left_buf);
-            Some(&left_buf[..left.len()])
-        } else {
-            None
-        };
-        let right_positions: Option<&[usize]> = if align == Some(Side::Right) {
-            compute_aligned_positions(right, left, pairs, true, &mut right_buf);
-            Some(&right_buf[..right.len()])
-        } else {
-            None
-        };
+        // identity (row i → row i); when aligned, one side is reordered.
+        let left_positions = (align == Some(Side::Left))
+            .then(|| compute_aligned_positions(left, right, pairs, false));
+        let right_positions = (align == Some(Side::Right))
+            .then(|| compute_aligned_positions(right, left, pairs, true));
+        let left_positions = left_positions.as_deref();
+        let right_positions = right_positions.as_deref();
 
         // Allocate node rects and collect interaction responses.
         let mut hits: Vec<NodeHit> = Vec::with_capacity(left.len() + right.len());
@@ -589,24 +563,19 @@ fn port_of(hits: &[NodeHit], side: Side, id: &str) -> Option<Pos2> {
 /// the same row as their partner on the *other* side. Unpaired items on the
 /// aligned side fill the remaining rows in their input order.
 ///
-/// Writes the result into the first `aligned.len()` entries of `positions`.
-/// Stack-only — uses no heap allocation.
+/// Returns the visual row of each item of `aligned`.
 fn compute_aligned_positions(
     aligned: &[PairItem],
     other: &[PairItem],
     pairs: &[(String, String)],
     aligned_is_right: bool,
-    positions: &mut [usize; MAX_ROWS],
-) {
+) -> Vec<usize> {
     let n_aligned = aligned.len();
     let max_pos = n_aligned.max(other.len());
 
     // Sentinel for "not yet placed".
-    for p in positions.iter_mut().take(n_aligned) {
-        *p = usize::MAX;
-    }
-
-    let mut slot_taken = [false; MAX_ROWS];
+    let mut positions = vec![usize::MAX; n_aligned];
+    let mut slot_taken = vec![false; max_pos];
 
     // Anchor paired aligned items to their partner's visual row.
     for (other_idx, other_item) in other.iter().enumerate() {
@@ -630,11 +599,12 @@ fn compute_aligned_positions(
 
     // Fill remaining aligned items into free rows, preserving input order.
     let mut free_slots = (0..max_pos).filter(|s| !slot_taken[*s]);
-    for pos in positions.iter_mut().take(n_aligned) {
+    for pos in &mut positions {
         if *pos == usize::MAX {
             *pos = free_slots.next().unwrap_or(0);
         }
     }
+    positions
 }
 
 fn is_paired(pairs: &[(String, String)], side: Side, id: &str) -> bool {
