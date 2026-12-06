@@ -2,9 +2,12 @@
 //!
 //! See [`Pairing`] for the full interaction model and an example.
 
+use std::sync::Arc;
+
+use egui::text::{LayoutJob, TextWrapping};
 use egui::{
-    Align2, Color32, CornerRadius, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind,
-    Ui, Vec2, epaint::CubicBezierShape,
+    Align2, Color32, CornerRadius, FontId, Galley, Pos2, Rect, Response, Sense, Shape, Stroke,
+    StrokeKind, Ui, Vec2, epaint::CubicBezierShape,
 };
 
 use crate::badge::BadgeTone;
@@ -37,7 +40,9 @@ pub enum IconTint {
 pub struct PairItem {
     /// Stable identifier. Used as the link key when pairing items across sides.
     pub id: String,
-    /// Primary label shown on the node.
+    /// Primary label shown on the node. Name and detail are cut with an
+    /// ellipsis where they do not fit the node; the full text then shows on
+    /// hover.
     pub name: String,
     /// Optional secondary text rendered below the name.
     pub detail: Option<String>,
@@ -524,7 +529,7 @@ impl<'a> Pairing<'a> {
                     .as_ref()
                     .is_some_and(|(s, i)| *s == h.side && i == &h.id);
                 let paired = is_paired(pairs, h.side, &h.id);
-                paint_node(
+                let cut = paint_node(
                     painter,
                     h.rect,
                     h.port,
@@ -538,6 +543,14 @@ impl<'a> Pairing<'a> {
                     theme.control_radius,
                     PORT_RADIUS,
                 );
+                // What was cut off shows on hover.
+                if cut {
+                    let full = match &item.detail {
+                        Some(detail) => format!("{}\n{detail}", item.name),
+                        None => item.name.clone(),
+                    };
+                    let _ = h.resp.clone().on_hover_text(full);
+                }
             }
         }
 
@@ -678,6 +691,7 @@ fn paint_grid(painter: &egui::Painter, rect: Rect, palette: &Palette) {
     }
 }
 
+/// Paints a node; returns whether its name or detail had to be cut.
 #[allow(clippy::too_many_arguments)]
 fn paint_node(
     painter: &egui::Painter,
@@ -692,7 +706,7 @@ fn paint_node(
     typo: &Typography,
     radius: f32,
     port_radius: f32,
-) {
+) -> bool {
     let r = CornerRadius::same(radius as u8);
 
     // Background + border (fold into one rect() call).
@@ -744,30 +758,22 @@ fn paint_node(
         content_x += box_size + 12.0;
     }
 
-    // Name + optional detail.
+    // Name + optional detail, each cut to the node with an ellipsis.
+    let text_w = (rect.right() - pad_x - content_x).max(0.0);
+    let name = one_line(painter, &item.name, typo.body, palette.text, text_w);
+    let mut cut = name.elided;
     if let Some(detail) = &item.detail {
-        painter.text(
-            Pos2::new(content_x, rect.top() + 11.0),
-            Align2::LEFT_TOP,
-            &item.name,
-            FontId::proportional(typo.body),
-            palette.text,
-        );
-        painter.text(
+        let detail = one_line(painter, detail, typo.small, palette.text_faint, text_w);
+        cut |= detail.elided;
+        painter.galley(Pos2::new(content_x, rect.top() + 11.0), name, palette.text);
+        painter.galley(
             Pos2::new(content_x, rect.top() + 31.0),
-            Align2::LEFT_TOP,
             detail,
-            FontId::proportional(typo.small),
             palette.text_faint,
         );
     } else {
-        painter.text(
-            Pos2::new(content_x, rect.center().y),
-            Align2::LEFT_CENTER,
-            &item.name,
-            FontId::proportional(typo.body),
-            palette.text,
-        );
+        let top = rect.center().y - name.size().y * 0.5;
+        painter.galley(Pos2::new(content_x, top), name, palette.text);
     }
 
     // Port.
@@ -791,6 +797,20 @@ fn paint_node(
             Stroke::new(3.0, with_alpha(palette.focus, 46)),
         );
     }
+    cut
+}
+
+/// `text` laid out on one line of at most `width`, cut with an ellipsis.
+fn one_line(
+    painter: &egui::Painter,
+    text: &str,
+    size: f32,
+    color: Color32,
+    width: f32,
+) -> Arc<Galley> {
+    let mut job = LayoutJob::simple_singleline(text.to_owned(), FontId::proportional(size), color);
+    job.wrap = TextWrapping::truncate_at_width(width);
+    painter.layout_job(job)
 }
 
 fn paint_bezier(painter: &egui::Painter, start: Pos2, end: Pos2, stroke: Stroke, dashed: bool) {

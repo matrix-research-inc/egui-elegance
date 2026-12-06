@@ -13,6 +13,7 @@ Versions before 0.11.0 predate tagging; see the git history for those.
 ### Fixed
 
 - `Esc` on a `Pairing` with a pending selection cancels only the selection instead of also closing a `Modal` or `Drawer` holding the widget. Without a pending selection the key is left alone, as before.
+- `Pairing` cuts a name or detail that does not fit its node with an ellipsis and shows the full text on hover, instead of painting it across the lines and the other column.
 
 ## [0.21.1](https://github.com/matrix-research-inc/egui-elegance/releases/tag/v0.21.1) — 2026-11-13
 

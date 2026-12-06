@@ -108,3 +108,41 @@ fn long_lists_are_laid_out() {
     assert!(height > 150.0 * 56.0, "{height}");
     assert_eq!(pairs.len(), 15);
 }
+
+/// A name too long for its node is cut, and shows in full on hover.
+#[test]
+fn cut_names_show_on_hover() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable as _;
+
+    const LONG: &str = "A column header far too long for a node of this narrow widget";
+    let left = vec![PairItem::new("long", LONG), PairItem::new("short", "Key")];
+    let right = items("r", 2);
+    let mut harness = Harness::builder()
+        .with_size(Vec2::new(420.0, 300.0))
+        .build_ui_state(
+            |ui, rect: &mut Rect| {
+                Theme::slate().install(ui.ctx());
+                let mut pairs = Vec::new();
+                *rect = Pairing::new("pairing", &left, &right, &mut pairs)
+                    .show(ui)
+                    .rect;
+            },
+            Rect::NOTHING,
+        );
+    harness.run_steps(2);
+    let inner = harness.state().shrink(Theme::slate().card_padding);
+    let tooltips = |harness: &Harness<'_, Rect>, text: &str| {
+        harness
+            .query_all_by_role_and_label(Role::Label, text)
+            .count()
+    };
+
+    // The second node (short name) has no tooltip, the first one has.
+    harness.hover_at(inner.left_top() + Vec2::new(20.0, 56.0 + 8.0 + 20.0));
+    harness.run_steps(8);
+    assert_eq!(tooltips(&harness, "Key"), 0);
+    harness.hover_at(inner.left_top() + Vec2::new(20.0, 20.0));
+    harness.run_steps(8);
+    assert_eq!(tooltips(&harness, LONG), 1);
+}
