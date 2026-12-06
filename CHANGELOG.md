@@ -4,6 +4,17 @@ Notable changes to `egui-elegance`. Where a version has [GitHub release notes](h
 
 Versions before 0.11.0 predate tagging; see the git history for those.
 
+## Unreleased
+
+### Changed
+
+- `Pairing` takes any number of items per side; it no longer panics beyond 64. Long lists belong in a `ScrollArea`, as the widget grows to fit the longer column.
+
+### Fixed
+
+- `Esc` on a `Pairing` with a pending selection cancels only the selection instead of also closing a `Modal` or `Drawer` holding the widget. Without a pending selection the key is left alone, as before.
+- `Pairing` cuts a name or detail that does not fit its node with an ellipsis and shows the full text on hover, instead of painting it across the lines and the other column.
+
 ## [0.21.1](https://github.com/matrix-research-inc/egui-elegance/releases/tag/v0.21.1) — 2026-11-13
 
 ### Added
