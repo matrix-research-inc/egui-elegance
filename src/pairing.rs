@@ -157,7 +157,9 @@ impl State {
 /// - **Click a paired node** to break its connection *and* immediately start a
 ///   new pairing from it, so reconnecting is a single click.
 /// - **Click a pair's line** to remove it.
-/// - **Escape** or **click the background** cancels a pending selection.
+/// - **Escape** or **click the background** cancels a pending selection. The
+///   key press is consumed then, so a [`Modal`](crate::Modal) holding the
+///   widget stays open.
 ///
 /// # State
 ///
@@ -425,7 +427,12 @@ impl<'a> Pairing<'a> {
             }
         }
 
-        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        // `Esc` cancels a pending selection and is consumed then, so that a
+        // `Modal` or `Drawer` holding the widget stays open; one press should
+        // not cancel both. Without a pending selection the key is left alone.
+        if state.selection.is_some()
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
             state.selection = None;
         }
 

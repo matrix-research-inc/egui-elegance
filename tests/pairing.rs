@@ -1,12 +1,78 @@
 //! `Pairing` behaviour that the visual snapshots cannot show.
 
+use egui::{Key, Pos2, Rect, Vec2};
 use egui_kittest::Harness;
-use elegance::{PairItem, Pairing, Theme};
+use elegance::{Modal, PairItem, Pairing, Theme};
 
 fn items(prefix: &str, n: usize) -> Vec<PairItem> {
     (0..n)
         .map(|i| PairItem::new(format!("{prefix}{i}"), format!("{prefix} {i}")))
         .collect()
+}
+
+fn click<S>(harness: &mut Harness<'_, S>, pos: Pos2) {
+    harness.hover_at(pos);
+    harness.run_steps(2);
+    harness.drag_at(pos);
+    harness.run_steps(1);
+    harness.drop_at(pos);
+    harness.run_steps(2);
+}
+
+fn press<S>(harness: &mut Harness<'_, S>, key: Key) {
+    harness.key_press(key);
+    harness.run_steps(2);
+}
+
+/// A pairing widget in a modal dialog.
+struct Dialog {
+    open: bool,
+    pairs: Vec<(String, String)>,
+    rect: Rect,
+}
+
+/// The first press of `Esc` cancels the pending pairing, the next one closes
+/// the dialog.
+#[test]
+fn escape_cancels_the_pairing_before_the_modal() {
+    let left = items("l", 2);
+    let right = items("r", 2);
+    let mut harness = Harness::builder()
+        .with_size(Vec2::new(800.0, 600.0))
+        .build_ui_state(
+            |ui, d: &mut Dialog| {
+                Theme::slate().install(ui.ctx());
+                Modal::new("dialog", &mut d.open).show(ui.ctx(), |ui| {
+                    d.rect = Pairing::new("pairing", &left, &right, &mut d.pairs)
+                        .show(ui)
+                        .rect;
+                });
+            },
+            Dialog {
+                open: true,
+                pairs: Vec::new(),
+                rect: Rect::NOTHING,
+            },
+        );
+    harness.run_steps(2);
+    let inner = harness.state().rect.shrink(Theme::slate().card_padding);
+    let first_left = inner.left_top() + Vec2::new(20.0, 20.0);
+    let first_right = inner.right_top() + Vec2::new(-20.0, 20.0);
+
+    click(&mut harness, first_left);
+    press(&mut harness, Key::Escape);
+    assert!(
+        harness.state().open,
+        "Esc closed the dialog, not the pairing"
+    );
+    // The pairing from the left node was cancelled: this click starts a new
+    // one instead of completing it.
+    click(&mut harness, first_right);
+    assert!(harness.state().pairs.is_empty());
+    press(&mut harness, Key::Escape);
+    assert!(harness.state().open);
+    press(&mut harness, Key::Escape);
+    assert!(!harness.state().open);
 }
 
 /// More than the 64 items per side earlier versions allowed, aligned to the
