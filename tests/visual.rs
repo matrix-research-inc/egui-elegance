@@ -501,6 +501,9 @@ fn tabs_ui(ui: &mut egui::Ui) {
         &mut tab,
         ["Overview", "Settings", "Activity", "Logs"],
     ));
+    ui.add_space(12.0);
+    let mut large = 0usize;
+    ui.add(TabBar::new(&mut large, ["Bookmarks", "Products"]).font_size(16.0));
 }
 
 fn segmented_control_ui(ui: &mut egui::Ui) {

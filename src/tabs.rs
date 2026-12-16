@@ -18,6 +18,7 @@ use crate::theme::Theme;
 pub struct TabBar<'a> {
     selected: &'a mut usize,
     tabs: Vec<WidgetText>,
+    font_size: Option<f32>,
 }
 
 impl<'a> std::fmt::Debug for TabBar<'a> {
@@ -32,6 +33,7 @@ impl<'a> std::fmt::Debug for TabBar<'a> {
                     .map(|t| t.text().to_string())
                     .collect::<Vec<_>>(),
             )
+            .field("font_size", &self.font_size)
             .finish()
     }
 }
@@ -49,6 +51,9 @@ impl<'a> TabBar<'a> {
     /// ui.add(TabBar::new(&mut selected, dynamic));
     /// # });
     /// ```
+    ///
+    /// Only the text of each label is used: the bar applies its own font
+    /// and colours, so set the size with [`font_size`](Self::font_size).
     pub fn new<I, S>(selected: &'a mut usize, tabs: I) -> Self
     where
         I: IntoIterator<Item = S>,
@@ -57,7 +62,24 @@ impl<'a> TabBar<'a> {
         Self {
             selected,
             tabs: tabs.into_iter().map(Into::into).collect(),
+            font_size: None,
         }
+    }
+
+    /// Font size of the tab labels in points. The tabs grow or shrink to fit.
+    /// Default: the theme's button size. Clamped to at least 1.
+    ///
+    /// ```no_run
+    /// # use elegance::TabBar;
+    /// # egui::__run_test_ui(|ui| {
+    /// let mut selected = 0usize;
+    /// ui.add(TabBar::new(&mut selected, ["Bookmarks", "Products"]).font_size(16.0));
+    /// # });
+    /// ```
+    #[inline]
+    pub fn font_size(mut self, size: f32) -> Self {
+        self.font_size = Some(size.max(1.0));
+        self
     }
 }
 
@@ -65,7 +87,7 @@ impl<'a> Widget for TabBar<'a> {
     fn ui(self, ui: &mut Ui) -> Response {
         let theme = Theme::current(ui.ctx());
         let p = &theme.palette;
-        let t = &theme.typography;
+        let font_size = self.font_size.unwrap_or(theme.typography.button);
 
         let egui::InnerResponse {
             mut response,
@@ -78,7 +100,7 @@ impl<'a> Widget for TabBar<'a> {
                 let galley = crate::theme::placeholder_galley(
                     ui,
                     name.text(),
-                    t.button,
+                    font_size,
                     true,
                     f32::INFINITY,
                 );
