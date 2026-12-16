@@ -10,6 +10,10 @@ Versions before 0.11.0 predate tagging; see the git history for those.
 
 - Targets egui 0.38, so your app must move to 0.38 as well.
 
+### Added
+
+- `TabBar::font_size` sets the size of the tab labels.
+
 ### Changed
 
 - `Pairing` takes any number of items per side; it no longer panics beyond 64. Long lists belong in a `ScrollArea`, as the widget grows to fit the longer column.
