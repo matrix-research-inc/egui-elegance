@@ -29,6 +29,23 @@ fn default_font_size_is_the_button_size() {
     assert_eq!(bar_rect(None), bar_rect(Some(button)));
 }
 
+/// Sizes below 1 clamp to 1.
+#[test]
+fn tiny_font_size_clamps_to_one() {
+    let one = bar_rect(Some(1.0));
+    assert_eq!(bar_rect(Some(0.0)), one);
+    assert_eq!(bar_rect(Some(-5.0)), one);
+}
+
+/// A size that is not finite falls back to the default instead of panicking.
+#[test]
+fn non_finite_font_size_uses_the_default() {
+    let default = bar_rect(None);
+    for size in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        assert_eq!(bar_rect(Some(size)), default, "{size}");
+    }
+}
+
 /// A larger label size makes every tab, and so the bar, bigger.
 #[test]
 fn larger_font_size_grows_the_bar() {

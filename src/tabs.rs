@@ -40,7 +40,9 @@ impl<'a> std::fmt::Debug for TabBar<'a> {
 
 impl<'a> TabBar<'a> {
     /// Build a tab bar. Accepts any iterator of items that convert into
-    /// [`WidgetText`], so both static arrays and dynamic collections work:
+    /// [`WidgetText`], so both static arrays and dynamic collections work.
+    /// Only the text of each label is used: the bar applies its own font
+    /// and colours, so set the size with [`font_size`](Self::font_size).
     ///
     /// ```no_run
     /// # use elegance::TabBar;
@@ -51,9 +53,6 @@ impl<'a> TabBar<'a> {
     /// ui.add(TabBar::new(&mut selected, dynamic));
     /// # });
     /// ```
-    ///
-    /// Only the text of each label is used: the bar applies its own font
-    /// and colours, so set the size with [`font_size`](Self::font_size).
     pub fn new<I, S>(selected: &'a mut usize, tabs: I) -> Self
     where
         I: IntoIterator<Item = S>,
@@ -67,7 +66,8 @@ impl<'a> TabBar<'a> {
     }
 
     /// Font size of the tab labels in points. The tabs grow or shrink to fit.
-    /// Default: the theme's button size. Clamped to at least 1.
+    /// Default: the theme's button size. Clamped to at least 1; a size that
+    /// is not finite uses the default.
     ///
     /// ```no_run
     /// # use elegance::TabBar;
@@ -78,7 +78,7 @@ impl<'a> TabBar<'a> {
     /// ```
     #[inline]
     pub fn font_size(mut self, size: f32) -> Self {
-        self.font_size = Some(size.max(1.0));
+        self.font_size = size.is_finite().then(|| size.max(1.0));
         self
     }
 }
