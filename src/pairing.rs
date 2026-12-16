@@ -2,18 +2,16 @@
 //!
 //! See [`Pairing`] for the full interaction model and an example.
 
+use std::sync::Arc;
+
+use egui::text::{LayoutJob, TextWrapping};
 use egui::{
-    Align2, Color32, CornerRadius, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind,
-    Ui, Vec2, epaint::CubicBezierShape,
+    Align2, Color32, CornerRadius, FontId, Galley, Pos2, Rect, Response, Sense, Shape, Stroke,
+    StrokeKind, Ui, Vec2, epaint::CubicBezierShape,
 };
 
 use crate::badge::BadgeTone;
 use crate::theme::{Palette, Theme, Typography};
-
-/// Maximum number of items supported per side. Layout uses fixed-size stack
-/// buffers of this length so no heap allocation happens per frame; exceeding
-/// this cap panics with a clear message.
-const MAX_ROWS: usize = 64;
 
 /// How a [`PairItem`]'s leading icon is tinted.
 ///
@@ -42,7 +40,9 @@ pub enum IconTint {
 pub struct PairItem {
     /// Stable identifier. Used as the link key when pairing items across sides.
     pub id: String,
-    /// Primary label shown on the node.
+    /// Primary label shown on the node. Name and detail are cut with an
+    /// ellipsis where they do not fit the node; the full text then shows on
+    /// hover.
     pub name: String,
     /// Optional secondary text rendered below the name.
     pub detail: Option<String>,
@@ -162,7 +162,9 @@ impl State {
 /// - **Click a paired node** to break its connection *and* immediately start a
 ///   new pairing from it, so reconnecting is a single click.
 /// - **Click a pair's line** to remove it.
-/// - **Escape** or **click the background** cancels a pending selection.
+/// - **Escape** or **click the background** cancels a pending selection. The
+///   key press is consumed then, so a [`Modal`](crate::Modal) holding the
+///   widget stays open.
 ///
 /// # State
 ///
@@ -170,11 +172,8 @@ impl State {
 /// [`Pairing::new`]. Each element is `(left_id, right_id)`. The transient
 /// selection state is stored in egui memory keyed by the widget's `id_salt`.
 ///
-/// # Limits
-///
-/// Each side supports up to 64 items. Exceeding this panics — the widget
-/// uses fixed-size stack buffers for zero-allocation layout. For larger
-/// data sets, split the lists across multiple `Pairing` widgets.
+/// Either side may hold any number of items; the widget grows to fit the
+/// longer column, so put long lists in a [`egui::ScrollArea`].
 ///
 /// # Example
 ///
@@ -298,14 +297,6 @@ impl<'a> Pairing<'a> {
         } = self;
         let base_id = ui.scope_id().with_salt(id_salt);
 
-        assert!(
-            left.len() <= MAX_ROWS && right.len() <= MAX_ROWS,
-            "Pairing widget supports up to {} items per side (got left={}, right={})",
-            MAX_ROWS,
-            left.len(),
-            right.len()
-        );
-
         let theme = Theme::current(ui.ctx());
 
         const NODE_HEIGHT: f32 = 56.0;
@@ -355,23 +346,13 @@ impl<'a> Pairing<'a> {
         }
 
         // Compute visual row positions. When no alignment is set we use
-        // identity (row i → row i) without any buffer. When aligned, one
-        // side writes its reordered positions into a stack buffer. Neither
-        // path touches the heap.
-        let mut left_buf = [0usize; MAX_ROWS];
-        let mut right_buf = [0usize; MAX_ROWS];
-        let left_positions: Option<&[usize]> = if align == Some(Side::Left) {
-            compute_aligned_positions(left, right, pairs, false, &mut left_buf);
-            Some(&left_buf[..left.len()])
-        } else {
-            None
-        };
-        let right_positions: Option<&[usize]> = if align == Some(Side::Right) {
-            compute_aligned_positions(right, left, pairs, true, &mut right_buf);
-            Some(&right_buf[..right.len()])
-        } else {
-            None
-        };
+        // identity (row i → row i); when aligned, one side is reordered.
+        let left_positions = (align == Some(Side::Left))
+            .then(|| compute_aligned_positions(left, right, pairs, false));
+        let right_positions = (align == Some(Side::Right))
+            .then(|| compute_aligned_positions(right, left, pairs, true));
+        let left_positions = left_positions.as_deref();
+        let right_positions = right_positions.as_deref();
 
         // Allocate node rects and collect interaction responses.
         let mut hits: Vec<NodeHit> = Vec::with_capacity(left.len() + right.len());
@@ -451,7 +432,12 @@ impl<'a> Pairing<'a> {
             }
         }
 
-        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        // `Esc` cancels a pending selection and is consumed then, so that a
+        // `Modal` or `Drawer` holding the widget stays open; one press should
+        // not cancel both. Without a pending selection the key is left alone.
+        if state.selection.is_some()
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
             state.selection = None;
         }
 
@@ -543,7 +529,7 @@ impl<'a> Pairing<'a> {
                     .as_ref()
                     .is_some_and(|(s, i)| *s == h.side && i == &h.id);
                 let paired = is_paired(pairs, h.side, &h.id);
-                paint_node(
+                let cut = paint_node(
                     painter,
                     h.rect,
                     h.port,
@@ -557,6 +543,14 @@ impl<'a> Pairing<'a> {
                     theme.control_radius,
                     PORT_RADIUS,
                 );
+                // What was cut off shows on hover.
+                if cut {
+                    let full = match &item.detail {
+                        Some(detail) => format!("{}\n{detail}", item.name),
+                        None => item.name.clone(),
+                    };
+                    let _ = h.resp.clone().on_hover_text(full);
+                }
             }
         }
 
@@ -589,24 +583,19 @@ fn port_of(hits: &[NodeHit], side: Side, id: &str) -> Option<Pos2> {
 /// the same row as their partner on the *other* side. Unpaired items on the
 /// aligned side fill the remaining rows in their input order.
 ///
-/// Writes the result into the first `aligned.len()` entries of `positions`.
-/// Stack-only — uses no heap allocation.
+/// Returns the visual row of each item of `aligned`.
 fn compute_aligned_positions(
     aligned: &[PairItem],
     other: &[PairItem],
     pairs: &[(String, String)],
     aligned_is_right: bool,
-    positions: &mut [usize; MAX_ROWS],
-) {
+) -> Vec<usize> {
     let n_aligned = aligned.len();
     let max_pos = n_aligned.max(other.len());
 
     // Sentinel for "not yet placed".
-    for p in positions.iter_mut().take(n_aligned) {
-        *p = usize::MAX;
-    }
-
-    let mut slot_taken = [false; MAX_ROWS];
+    let mut positions = vec![usize::MAX; n_aligned];
+    let mut slot_taken = vec![false; max_pos];
 
     // Anchor paired aligned items to their partner's visual row.
     for (other_idx, other_item) in other.iter().enumerate() {
@@ -630,11 +619,12 @@ fn compute_aligned_positions(
 
     // Fill remaining aligned items into free rows, preserving input order.
     let mut free_slots = (0..max_pos).filter(|s| !slot_taken[*s]);
-    for pos in positions.iter_mut().take(n_aligned) {
+    for pos in &mut positions {
         if *pos == usize::MAX {
             *pos = free_slots.next().unwrap_or(0);
         }
     }
+    positions
 }
 
 fn is_paired(pairs: &[(String, String)], side: Side, id: &str) -> bool {
@@ -701,6 +691,7 @@ fn paint_grid(painter: &egui::Painter, rect: Rect, palette: &Palette) {
     }
 }
 
+/// Paints a node; returns whether its name or detail had to be cut.
 #[allow(clippy::too_many_arguments)]
 fn paint_node(
     painter: &egui::Painter,
@@ -715,7 +706,7 @@ fn paint_node(
     typo: &Typography,
     radius: f32,
     port_radius: f32,
-) {
+) -> bool {
     let r = CornerRadius::same(radius as u8);
 
     // Background + border (fold into one rect() call).
@@ -767,30 +758,22 @@ fn paint_node(
         content_x += box_size + 12.0;
     }
 
-    // Name + optional detail.
+    // Name + optional detail, each cut to the node with an ellipsis.
+    let text_w = (rect.right() - pad_x - content_x).max(0.0);
+    let name = one_line(painter, &item.name, typo.body, palette.text, text_w);
+    let mut cut = name.elided;
     if let Some(detail) = &item.detail {
-        painter.text(
-            Pos2::new(content_x, rect.top() + 11.0),
-            Align2::LEFT_TOP,
-            &item.name,
-            FontId::proportional(typo.body),
-            palette.text,
-        );
-        painter.text(
+        let detail = one_line(painter, detail, typo.small, palette.text_faint, text_w);
+        cut |= detail.elided;
+        painter.galley(Pos2::new(content_x, rect.top() + 11.0), name, palette.text);
+        painter.galley(
             Pos2::new(content_x, rect.top() + 31.0),
-            Align2::LEFT_TOP,
             detail,
-            FontId::proportional(typo.small),
             palette.text_faint,
         );
     } else {
-        painter.text(
-            Pos2::new(content_x, rect.center().y),
-            Align2::LEFT_CENTER,
-            &item.name,
-            FontId::proportional(typo.body),
-            palette.text,
-        );
+        let top = rect.center().y - name.size().y * 0.5;
+        painter.galley(Pos2::new(content_x, top), name, palette.text);
     }
 
     // Port.
@@ -814,6 +797,20 @@ fn paint_node(
             Stroke::new(3.0, with_alpha(palette.focus, 46)),
         );
     }
+    cut
+}
+
+/// `text` laid out on one line of at most `width`, cut with an ellipsis.
+fn one_line(
+    painter: &egui::Painter,
+    text: &str,
+    size: f32,
+    color: Color32,
+    width: f32,
+) -> Arc<Galley> {
+    let mut job = LayoutJob::simple_singleline(text.to_owned(), FontId::proportional(size), color);
+    job.wrap = TextWrapping::truncate_at_width(width);
+    painter.layout_job(job)
 }
 
 fn paint_bezier(painter: &egui::Painter, start: Pos2, end: Pos2, stroke: Stroke, dashed: bool) {
