@@ -6,6 +6,10 @@ Versions before 0.11.0 predate tagging; see the git history for those.
 
 ## Unreleased
 
+### Breaking
+
+- Targets egui 0.38, so your app must move to 0.38 as well.
+
 ### Changed
 
 - `Pairing` takes any number of items per side; it no longer panics beyond 64. Long lists belong in a `ScrollArea`, as the widget grows to fit the longer column.
